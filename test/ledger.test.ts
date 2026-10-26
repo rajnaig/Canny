@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
+import { decideStop } from "../src/hook.js";
 import { append, read, sessionFile, sessionsDir, summarize, type Entry } from "../src/ledger.js";
 
 describe("sessionFile", () => {
@@ -32,4 +33,54 @@ describe("read", () => {
     expect(read(file).map((e) => e.type === "verdict" && e.decision)).toEqual(["block", "allow"]);
     expect(summarize(read(file)).factsSinceBlock).toBe(0);
   });
+});
+
+describe("acknowledged", () => {
+  const ev = (
+    fact: Entry extends infer E ? (E extends { type: "event"; fact: infer F } ? F : never) : never,
+  ): Entry => ({
+    ts: 1,
+    type: "event",
+    phase: "stop",
+    hookEvent: "x",
+    tool: "x",
+    fact,
+  });
+  const edit = ev({ kind: "edit", files: ["a.ts"], deleted: [], code: ["a.ts"] });
+  const stop = ev({ kind: "stop", stopHookActive: false, messageHash: "h" });
+  const block: Entry = { ts: 1, type: "verdict", phase: "stop", decision: "block" };
+  const ls = ev({
+    kind: "command",
+    command: "ls",
+    exitCode: 0,
+    verify: false,
+    fingerprint: "f",
+    summary: "",
+    code: [],
+  });
+
+  it("blocks the first stop after an unverified edit", () =>
+    expect(decideStop(summarize([edit, stop]), false, undefined, {}).kind).toBe("block"));
+
+  // The agent answered the block; read-only commands on later turns must not raise it again.
+  it("allows later stops once a block was answered without new edits", () =>
+    expect(
+      decideStop(summarize([edit, stop, block, stop, ls, stop]), false, undefined, {}).kind,
+    ).toBe("allow"));
+
+  it("does not count a stop that came after other commands as an answer", () =>
+    expect(decideStop(summarize([edit, stop, block, ls, stop]), false, undefined, {}).kind).toBe(
+      "block",
+    ));
+
+  it("blocks again after a new code edit", () =>
+    expect(
+      decideStop(summarize([edit, stop, block, stop, edit, stop]), false, undefined, {}).kind,
+    ).toBe("block"));
+
+  it("keeps blocking in strict mode", () =>
+    expect(
+      decideStop(summarize([edit, stop, block, stop, ls, stop]), false, undefined, { strict: true })
+        .kind,
+    ).toBe("block"));
 });

@@ -250,6 +250,8 @@ export function decideStop(
       message: `Canny: the agent finished without a passing check after editing ${list(s.codeFiles)}. Verify by hand.`,
     };
   if (claimsDone !== undefined && claimsDone <= NO) return { kind: "allow" };
+  // Blocked once for these edits and answered: asking again on every later turn only adds noise.
+  if (s.acknowledged && !config.strict) return { kind: "allow" };
   return { kind: "block", message: blockReason(s, config) };
 }
 

@@ -8,7 +8,16 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { fingerprint, inside, isIgnored, isScratch, isVerify, plain, sha } from "./checks.js";
+import {
+  fingerprint,
+  inside,
+  isDirectoryLike,
+  isIgnored,
+  isScratch,
+  isVerify,
+  plain,
+  sha,
+} from "./checks.js";
 import { errorLog, home, type Config } from "./config.js";
 import type { Agent, Event, Phase } from "./events.js";
 import type { JevLog } from "./jev.js";
@@ -65,7 +74,7 @@ export const rel = (cwd: string, p: string): string => plain(relative(cwd, resol
 export function toFact(event: Event, cwd: string, config: Config): Fact | null {
   const code = (paths: string[]): string[] =>
     paths
-      .filter((p) => !isScratch(p, cwd))
+      .filter((p) => !isScratch(p, cwd) && !isDirectoryLike(p, cwd))
       .map((p) => rel(cwd, p))
       .filter((p) => !isIgnored(p, config));
   switch (event.kind) {
@@ -133,6 +142,8 @@ export interface Summary {
   repeats: Record<string, { command: string; n: number }>;
   /** Edits and commands recorded since the last Stop block. -1 when nothing was ever blocked. */
   factsSinceBlock: number;
+  /** The agent stopped again right after a block, with nothing in between: it said why no check applies. */
+  acknowledged: boolean;
 }
 
 export function summarize(entries: Entry[]): Summary {
@@ -143,16 +154,28 @@ export function summarize(entries: Entry[]): Summary {
     lastCommand: null,
     repeats: {},
     factsSinceBlock: -1,
+    acknowledged: false,
   };
+  let blocked = false;
   for (const e of entries) {
     if (e.type === "verdict") {
-      if (e.decision === "block") s.factsSinceBlock = 0;
+      if (e.decision === "block") {
+        s.factsSinceBlock = 0;
+        blocked = true;
+      }
       continue;
     }
-    if (e.type !== "event" || e.fact.kind === "stop") continue;
+    if (e.type !== "event") continue;
+    if (e.fact.kind === "stop") {
+      // Only a stop straight after the block counts: running something else first is not an answer.
+      if (blocked && s.factsSinceBlock === 0) s.acknowledged = true;
+      continue;
+    }
     const f = e.fact;
     if (f.code.length) {
       s.verified = null;
+      blocked = false;
+      s.acknowledged = false;
       for (const p of f.code)
         if (!seen.has(p)) {
           seen.add(p);

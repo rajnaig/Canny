@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { fingerprint, inside, isIgnored, isScratch, isVerify, plain, sha } from "./checks.js";
+import { fingerprint, inside, isDirectoryLike, isIgnored, isScratch, isVerify, plain, sha, } from "./checks.js";
 import { errorLog, home } from "./config.js";
 export const sessionsDir = () => join(home(), "sessions");
 export const sessionFile = (agent, session) => join(sessionsDir(), `${agent}-${session.replace(/[^\w.-]/g, "_")}.jsonl`);
@@ -15,7 +15,7 @@ export const rel = (cwd, p) => plain(relative(cwd, resolve(cwd, p)) || p);
  */
 export function toFact(event, cwd, config) {
     const code = (paths) => paths
-        .filter((p) => !isScratch(p, cwd))
+        .filter((p) => !isScratch(p, cwd) && !isDirectoryLike(p, cwd))
         .map((p) => rel(cwd, p))
         .filter((p) => !isIgnored(p, config));
     switch (event.kind) {
@@ -80,18 +80,30 @@ export function summarize(entries) {
         lastCommand: null,
         repeats: {},
         factsSinceBlock: -1,
+        acknowledged: false,
     };
+    let blocked = false;
     for (const e of entries) {
         if (e.type === "verdict") {
-            if (e.decision === "block")
+            if (e.decision === "block") {
                 s.factsSinceBlock = 0;
+                blocked = true;
+            }
             continue;
         }
-        if (e.type !== "event" || e.fact.kind === "stop")
+        if (e.type !== "event")
             continue;
+        if (e.fact.kind === "stop") {
+            // Only a stop straight after the block counts: running something else first is not an answer.
+            if (blocked && s.factsSinceBlock === 0)
+                s.acknowledged = true;
+            continue;
+        }
         const f = e.fact;
         if (f.code.length) {
             s.verified = null;
+            blocked = false;
+            s.acknowledged = false;
             for (const p of f.code)
                 if (!seen.has(p)) {
                     seen.add(p);

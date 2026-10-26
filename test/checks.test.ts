@@ -11,6 +11,7 @@ import {
   projectCheck,
   testDamage,
   withPipefail,
+  isDirectoryLike,
 } from "../src/checks.js";
 
 describe("findSecrets", () => {
@@ -28,6 +29,19 @@ describe("findSecrets", () => {
     "const token = getToken();",
     "sk-test",
   ])("ignores %s", (text) => expect(findSecrets(text)).toEqual([]));
+});
+
+describe("isDirectoryLike", () => {
+  const cwd = process.cwd();
+  it.each([
+    [".", true],
+    ["dist/", true],
+    ["src", true],
+    ["gone-build-dir", true],
+    ["src/checks.ts", false],
+    ["gone/old.ts", false],
+    ["Makefile", false],
+  ])("%s -> %s", (path, dir) => expect(isDirectoryLike(path, cwd)).toBe(dir));
 });
 
 describe("isScratch", () => {
@@ -73,6 +87,10 @@ describe("isVerify", () => {
     ["true # npm test", false],
     ["npm test # every suite", true],
     ["npm test -- --grep=\\ #foo | tail", false],
+    [`cd web && bunx tsc --noEmit; echo "tsc exit=$?"`, true],
+    ["pnpm test; printf %s $?", true],
+    ["pnpm test; echo $? ; ls", false],
+    ["echo $?", false],
   ])("%s -> %s", (cmd, yes) => expect(isVerify(cmd, {})).toBe(yes));
 
   // Every gate bypass so far was a combination nobody had written down, so the table is a product:
