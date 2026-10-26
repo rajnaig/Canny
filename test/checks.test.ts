@@ -37,7 +37,8 @@ describe("isDirectoryLike", () => {
     [".", true],
     ["dist/", true],
     ["src", true],
-    ["gone-build-dir", true],
+    ["gone-build-dir", false],
+    ["bin/deleted-script", false],
     ["src/checks.ts", false],
     ["gone/old.ts", false],
     ["Makefile", false],
@@ -87,10 +88,8 @@ describe("isVerify", () => {
     ["true # npm test", false],
     ["npm test # every suite", true],
     ["npm test -- --grep=\\ #foo | tail", false],
-    [`cd web && bunx tsc --noEmit; echo "tsc exit=$?"`, true],
-    ["pnpm test; printf %s $?", true],
-    ["pnpm test; echo $? ; ls", false],
-    ["echo $?", false],
+    // The echo status is the command status, so a failing check would read as passing.
+    [`cd web && bunx tsc --noEmit; echo "tsc exit=$?"`, false],
   ])("%s -> %s", (cmd, yes) => expect(isVerify(cmd, {})).toBe(yes));
 
   // Every gate bypass so far was a combination nobody had written down, so the table is a product:

@@ -41,9 +41,6 @@ const ASKS_ONLY = /\s--(?:version|help)\b/;
 /** `! npm test` exits 0 when the tests fail. */
 const NEGATED = /^\s*!/;
 
-/** `echo` or `printf` of `$?`: the statement before it is the one whose status the agent reads. */
-const STATUS_ECHO = /^(?:echo|printf)\b.*\$\{?\?/;
-
 const notACheck = (part: string): boolean =>
   PRINTS_OR_INSPECTS.test(part) || ASKS_ONLY.test(part) || NEGATED.test(part);
 
@@ -63,18 +60,11 @@ export function isVerify(command: string, config: Config): boolean {
   // Only a `set` statement changes the option, the word in an echo or a comment does not, and the last one wins.
   const pipefail =
     [...bare.matchAll(/(?:^|[;&\n])\s*set\s+([+-])\w*o\s+pipefail\b/g)].at(-1)?.[1] === "-";
-  const statements = bare
-    .split(/[;\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  // `check; echo "exit=$?"` prints the check's own status, so the echo reports it rather than masking it.
-  const rawLast =
-    command
+  const last =
+    bare
       .split(/[;\n]/)
       .map((s) => s.trim())
       .findLast(Boolean) ?? "";
-  if (statements.length > 1 && STATUS_ECHO.test(rawLast)) statements.pop();
-  const last = statements.at(-1) ?? "";
   return last.split("&&").some((raw) => {
     const part = raw.trim();
     if (part.includes("||") || (!pipefail && part.includes("|"))) return false;
@@ -147,23 +137,17 @@ export const inside = (parent: string, child: string): boolean => {
   return r !== ".." && !r.startsWith(".." + sep) && !isAbsolute(r);
 };
 
-/** Scratch space outside the project. A project that itself lives under a temp directory is not scratch. */
-/** Names without an extension that are still code. */
-const EXTENSIONLESS =
-  /(^|\/)(Makefile|Dockerfile|Justfile|justfile|Rakefile|Gemfile|Procfile|Vagrantfile|BUILD|WORKSPACE)$/;
-
 /**
- * A path that names a directory: `.`, a trailing slash, an existing directory, or a deleted path with
- * no extension. Its files, if any, show up as their own paths; the directory itself needs no check.
+ * A path that names a directory: `.`, a trailing slash, or a directory on disk. Its files show up as
+ * their own paths. A deleted path cannot be told apart from a deleted file, so it still counts.
  */
-export const isDirectoryLike = (path: string, cwd: string): boolean => {
-  if (path === "." || path === ".." || path.endsWith("/")) return true;
-  const abs = resolve(cwd, path);
-  const stat = lstatSync(abs, { throwIfNoEntry: false });
-  if (stat) return stat.isDirectory();
-  return !/\.[^/.]+$/.test(path) && !EXTENSIONLESS.test(path);
-};
+export const isDirectoryLike = (path: string, cwd: string): boolean =>
+  path === "." ||
+  path === ".." ||
+  path.endsWith("/") ||
+  (lstatSync(resolve(cwd, path), { throwIfNoEntry: false })?.isDirectory() ?? false);
 
+/** Scratch space outside the project. A project that itself lives under a temp directory is not scratch. */
 export const isScratch = (path: string, cwd: string): boolean => {
   const abs = resolve(cwd, path);
   return /^(\/private)?\/(tmp|var\/tmp|var\/folders)\//.test(abs) && !inside(cwd, abs);

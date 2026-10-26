@@ -73,6 +73,21 @@ describe("acknowledged", () => {
       "block",
     ));
 
+  it("blocks again after a failing check, even once answered", () => {
+    const failing = ev({
+      kind: "command",
+      command: "pnpm test",
+      exitCode: 1,
+      verify: true,
+      fingerprint: "t",
+      summary: "",
+      code: [],
+    });
+    expect(
+      decideStop(summarize([edit, stop, block, stop, failing, stop]), false, undefined, {}).kind,
+    ).toBe("block");
+  });
+
   it("blocks again after a new code edit", () =>
     expect(
       decideStop(summarize([edit, stop, block, stop, edit, stop]), false, undefined, {}).kind,

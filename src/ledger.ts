@@ -185,6 +185,8 @@ export function summarize(entries: Entry[]): Summary {
     if (f.kind === "command") {
       s.lastCommand = f;
       if (f.exitCode !== null && f.exitCode !== 0) {
+        // A failing check is new evidence: the earlier answer no longer covers it.
+        if (f.verify) s.acknowledged = false;
         const r = (s.repeats[f.fingerprint] ??= { command: f.command, n: 0 });
         r.n++;
       }
