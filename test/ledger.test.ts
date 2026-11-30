@@ -62,6 +62,15 @@ describe("acknowledged", () => {
   it("blocks the first stop after an unverified edit", () =>
     expect(decideStop(summarize([edit, stop]), false, undefined, {}).kind).toBe("block"));
 
+  it("names the project's check instead of repeating every pattern", () => {
+    const config = { verify: ["\\bpnpm test\\b", "\\btsc\\b"] };
+    const named = decideStop(summarize([edit, stop]), false, undefined, config, "pnpm test");
+    const bare = decideStop(summarize([edit, stop]), false, undefined, config);
+    expect(named.kind === "block" && named.message).toContain("Run `pnpm test`");
+    expect(named.kind === "block" && named.message).not.toContain("Commands that count");
+    expect(bare.kind === "block" && bare.message).toContain("Commands that count");
+  });
+
   // The agent answered the block; read-only commands on later turns must not raise it again.
   it("allows later stops once a block was answered without new edits", () =>
     expect(

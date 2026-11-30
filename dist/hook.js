@@ -194,13 +194,15 @@ async function stop(ctx, deps) {
         const answers = await deps.judge({ message: ctx.event.message }, { [CLAIMS_DONE_ID]: CLAIMS_DONE });
         claimsDone = answers?.[CLAIMS_DONE_ID];
     }
-    return record(ctx, deps, decideStop(s, ctx.event.stopHookActive, claimsDone, deps.config));
+    const check = projectCheck(ctx.cwd);
+    const named = check && isVerify(check, deps.config) ? check : undefined;
+    return record(ctx, deps, decideStop(s, ctx.event.stopHookActive, claimsDone, deps.config, named));
 }
 /**
  * The gate, as a pure function so a session can be replayed. Only the ledger can block; Jev can only
  * relax the block when it is sure the message is not a "done" claim.
  */
-export function decideStop(s, stopHookActive, claimsDone, config) {
+export function decideStop(s, stopHookActive, claimsDone, config, check) {
     if (!s.codeFiles.length || s.verified)
         return { kind: "allow" };
     if (stopHookActive && s.factsSinceBlock === 0 && !config.strict)
@@ -213,16 +215,20 @@ export function decideStop(s, stopHookActive, claimsDone, config) {
     // Blocked once for these edits and answered: asking again on every later turn only adds noise.
     if (s.acknowledged && !config.strict)
         return { kind: "allow" };
-    return { kind: "block", message: blockReason(s, config) };
+    return { kind: "block", message: blockReason(s, config, check) };
 }
-function blockReason(s, config) {
+function blockReason(s, config, check) {
     const last = s.lastCommand
         ? ` The last command was \`${short(s.lastCommand.command)}\`${s.lastCommand.exitCode === null ? "" : ` (exit ${s.lastCommand.exitCode})`}.`
         : "";
     const tail = config.strict
         ? ""
         : " If no check applies to this change, say so explicitly and stop again.";
-    return `Canny: ${list(s.codeFiles)} changed, but no check has passed since the last edit.${last} Run the project's checks and fix what fails before finishing.${counts(config)}${tail}`;
+    return `Canny: ${list(s.codeFiles)} changed, but no check has passed since the last edit.${last} ${
+    // The full pattern list was told at session start; repeating it on every block buries the message.
+    check
+        ? `Run \`${check}\` (or another check) and fix what fails before finishing.`
+        : `Run the project's checks and fix what fails before finishing.${counts(config)}`}${tail}`;
 }
 const counts = (config) => config.verify?.length
     ? ` Commands that count: ${config.verify.map((v) => `\`${v}\``).join(", ")}.`
