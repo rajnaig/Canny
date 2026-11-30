@@ -16,6 +16,15 @@ export const TOOLS = {
     claude: ["Write", "Edit", "MultiEdit", "NotebookEdit", ...SHELL_TOOLS],
     codex: ["Bash", "apply_patch"],
 };
+/**
+ * Claude Code sends a subagent's tool calls with the parent's `session_id` plus an `agent_id`. Without a
+ * separate ledger, a background agent's edits land in the parent's and its Stop blocks on work it did not do.
+ */
+function sessionKey(input) {
+    const session = str(input.session_id) || "unknown";
+    const agentId = str(input.agent_id);
+    return agentId ? `${session}.agent-${agentId}` : session;
+}
 /** Turn a raw hook payload from either agent into one event shape. */
 export function normalize(raw, agent) {
     const input = obj(raw);
@@ -26,7 +35,7 @@ export function normalize(raw, agent) {
         agent: agent ?? detectAgent(input),
         phase,
         hookEvent,
-        session: str(input.session_id) || "unknown",
+        session: sessionKey(input),
         cwd: str(input.cwd) || process.cwd(),
         tool,
         event: { kind: "other" },

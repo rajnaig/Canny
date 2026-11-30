@@ -14,6 +14,17 @@ import {
 const base = { session_id: "s1", cwd: "/repo" };
 
 describe("normalize", () => {
+  it("keeps a subagent's events out of the parent session's ledger", () => {
+    const event = {
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "ls" },
+    };
+    expect(normalize({ ...base, ...event }).session).toBe("s1");
+    expect(normalize({ ...base, ...event, agent_id: "a14b" }).session).toBe("s1.agent-a14b");
+    expect(normalize({ ...base, hook_event_name: "Stop" }).session).toBe("s1");
+  });
+
   it("maps a Claude Code Write to a whole-file edit", () => {
     const ctx = normalize({
       ...base,
